@@ -4,11 +4,10 @@ Hugging Face Gradio Space launcher for Exam & Test Score Analyzer.
 What this file does without modifying any Java or C++ logic:
   1. Compiles engine/score_analyzer.cpp -> engine/score_analyzer (or .exe on Windows).
   2. Compiles backend/com/exam/analyzer/*.java -> out/.
-  3. Starts the Java HttpServer on an internal local port.
-  4. Launches a FastAPI + Gradio server on port 7860 (or PORT / GRADIO_SERVER_PORT),
-     reverse-proxying /, /styles.css, and /analyze directly to the Java server
-     while mounting a minimal Gradio page at /gradio so Hugging Face Spaces
-     marks the Space as Running and serves the web app on the Space URL.
+  3. Starts the Java HttpServer on port 8080 (or an open local port if 8080 is busy).
+  4. Launches FastAPI + Gradio on 0.0.0.0 using GRADIO_SERVER_PORT / PORT (default 7860),
+     automatically selecting an open port if 7860 is already in use, and reverse-proxies
+     /, /styles.css, and /analyze directly to http://127.0.0.1:<java_port>.
 """
 
 import asyncio
@@ -25,6 +24,52 @@ from typing import Optional, Tuple
 import gradio as gr
 import uvicorn
 from fastapi import FastAPI, Request, Response
+
+
+def is_port_available(host: str, port: int) -> bool:
+    check_host = "127.0.0.1" if host == "0.0.0.0" else host
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.2)
+        if probe.connect_ex((check_host, port)) == 0:
+            return False
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        try:
+            sock.bind((host, port))
+            return True
+        except OSError:
+            return False
+
+
+def find_available_port(host: str, preferred_port: int, exclude: Optional[int] = None) -> int:
+    if preferred_port > 0 and preferred_port != exclude and is_port_available(host, preferred_port):
+        return preferred_port
+
+    for offset in range(1, 25):
+        candidate = preferred_port + offset
+        if candidate <= 65535 and candidate != exclude and is_port_available(host, candidate):
+            return candidate
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind((host, 0))
+        chosen = int(sock.getsockname()[1])
+        if chosen == exclude:
+            return find_available_port(host, chosen + 1, exclude=exclude)
+        return chosen
+
+
+def parse_port_env(var_names: Tuple[str, ...], default_port: int) -> int:
+    for name in var_names:
+        raw = os.environ.get(name, "").strip()
+        if not raw:
+            continue
+        try:
+            parsed = int(raw)
+            if 1 <= parsed <= 65535:
+                return parsed
+        except ValueError:
+            continue
+    return default_port
 
 
 def compile_project() -> None:
@@ -85,11 +130,12 @@ def forward_to_java(
     if content_type:
         headers["Content-Type"] = content_type
 
+    upstream_method = "GET" if method == "HEAD" else method
     conn = http.client.HTTPConnection("127.0.0.1", java_port, timeout=15)
     try:
-        conn.request(method, target, body=body if body else None, headers=headers)
+        conn.request(upstream_method, target, body=body if body else None, headers=headers)
         resp = conn.getresponse()
-        resp_body = resp.read()
+        resp_body = b"" if method == "HEAD" else resp.read()
         resp_content_type = resp.getheader("Content-Type", "text/html; charset=utf-8")
         return resp.status, resp_content_type, resp_body
     finally:
@@ -99,16 +145,16 @@ def forward_to_java(
 def create_app(java_port: int) -> FastAPI:
     app = FastAPI(title="Exam & Test Score Analyzer")
 
-    # Mount minimal Gradio UI at /gradio first so catch-all proxy handles /, /styles.css, and /analyze.
+    # Mount lightweight Gradio UI at /gradio first so the proxy handles /, /styles.css, and /analyze.
     with gr.Blocks(title="Exam & Test Score Analyzer") as demo:
         gr.Markdown(
             "# Exam & Test Score Analyzer\n\n"
-            "The zero-JavaScript Java + C++ web application is served directly at [`/`](/)."
+            "The zero-JavaScript Java + C++ web application is served at [`/`](/)."
         )
 
     app = gr.mount_gradio_app(app, demo, path="/gradio")
 
-    @app.api_route("/{full_path:path}", methods=["GET", "POST"])
+    @app.api_route("/{full_path:path}", methods=["GET", "HEAD", "POST"])
     async def proxy_to_java(request: Request, full_path: str) -> Response:
         target = "/" + full_path if full_path else "/"
         if request.url.query:
@@ -125,11 +171,15 @@ def create_app(java_port: int) -> FastAPI:
 
 
 def main() -> None:
-    public_port = int(os.environ.get("PORT", os.environ.get("GRADIO_SERVER_PORT", "7860")))
-    java_port = 8080 if public_port != 8080 else 8081
-
     compile_project()
+
+    java_port = find_available_port("127.0.0.1", 8080)
     start_java_server(java_port)
+
+    preferred_public_port = parse_port_env(("GRADIO_SERVER_PORT", "PORT"), 7860)
+    public_port = find_available_port("0.0.0.0", preferred_public_port, exclude=java_port)
+    if public_port != preferred_public_port:
+        print(f"Port {preferred_public_port} is already in use; launching on available port {public_port}.")
 
     app = create_app(java_port)
     print(f"Serving Gradio + reverse proxy on http://0.0.0.0:{public_port}")
