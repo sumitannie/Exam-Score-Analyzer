@@ -1,6 +1,6 @@
 # Exam & Test Score Analyzer
 
-A minimal, transparent web application with **zero JavaScript**. A plain **HTML/CSS** frontend submits standard `GET` and `POST` requests to a **Java** `HttpServer` backend, which delegates sorting and statistical calculations to a compiled **C++** executable via `ProcessBuilder` and renders the results directly into HTML.
+A minimal, transparent web application. A plain **HTML/CSS** frontend submits standard `GET` and `POST` requests to a **Java** `HttpServer` backend, which delegates sorting and statistical calculations to a compiled **C++** executable via `ProcessBuilder` and renders the results directly into HTML.
 
 ---
 
