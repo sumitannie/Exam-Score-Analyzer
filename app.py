@@ -106,7 +106,7 @@ def create_app(java_port: int) -> FastAPI:
             "The zero-JavaScript Java + C++ web application is served directly at [`/`](/)."
         )
 
-    gr.mount_gradio_app(app, demo, path="/gradio")
+    app = gr.mount_gradio_app(app, demo, path="/gradio")
 
     @app.api_route("/{full_path:path}", methods=["GET", "POST"])
     async def proxy_to_java(request: Request, full_path: str) -> Response:

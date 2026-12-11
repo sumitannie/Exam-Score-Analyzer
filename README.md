@@ -1,3 +1,12 @@
+---
+title: Exam Score Analyzer
+emoji: 📊
+colorFrom: blue
+colorTo: indigo
+sdk: gradio
+app_file: app.py
+---
+
 # Exam & Test Score Analyzer
 
 A minimal, transparent web application.**HTML/CSS** frontend submits standard `GET` and `POST` requests to a **Java** `HttpServer` backend, which delegates sorting and statistical calculations to a compiled **C++** executable via `ProcessBuilder` and renders the results directly into HTML.
