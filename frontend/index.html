@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Exam &amp; Test Score Analyzer</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="container">
+    <header class="page-header">
+      <h1>Exam &amp; Test Score Analyzer</h1>
+      <p class="subtitle">
+        Enter Test Scores Below
+      </p>
+    </header>
+
+    <section class="card" aria-labelledby="form-heading">
+      <div class="card-header">
+        <h2 id="form-heading">Enter Scores</h2>
+        <div class="header-actions">
+          <a href="/?sample=1" class="btn btn-secondary">Load Sample Data</a>
+          <a href="/" class="btn btn-secondary">Reset</a>
+        </div>
+      </div>
+
+      <form method="POST" action="/analyze">
+        <!-- First submit button in DOM order so pressing Enter in any input runs Analyze -->
+        <button type="submit" name="action" value="analyze" class="hidden-default-submit" tabindex="-1" aria-hidden="true">Analyze</button>
+
+        <div class="cutoff-row">
+          <label for="cutoff-input">Optional Passing Cutoff (%)</label>
+          <input
+            id="cutoff-input"
+            name="cutoff"
+            type="number"
+            min="0"
+            max="100"
+            step="any"
+            value="{{CUTOFF_VALUE}}"
+            placeholder="Leave blank if not needed (e.g., 40)"
+          >
+        </div>
+
+        <div class="rows-header" aria-hidden="true">
+          <span>Exam / Subject</span>
+          <span>Marks Obtained</span>
+          <span>Max Marks</span>
+          <span></span>
+        </div>
+
+        <div class="score-rows">
+          {{SCORE_ROWS}}
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" name="action" value="add" class="btn btn-secondary" formnovalidate>+ Add Score Row</button>
+          <button type="submit" name="action" value="analyze" class="btn btn-primary">Analyze Scores</button>
+        </div>
+
+        {{ERROR_BLOCK}}
+      </form>
+    </section>
+
+    {{RESULTS_SECTION}}
+  </main>
+</body>
+</html>
