@@ -26,7 +26,8 @@ public final class Main {
         int port = resolvePort();
         verifyRequiredFiles();
 
-        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        // Bind to 0.0.0.0 so cloud platforms (e.g., Koyeb) and localhost can reach the server.
+        HttpServer server = HttpServer.create(new InetSocketAddress("0.0.0.0", port), 0);
         server.createContext("/", new PageHandler());
         server.createContext("/styles.css", new StaticFileHandler());
         server.createContext("/analyze", new AnalyzeHandler());
@@ -35,7 +36,8 @@ public final class Main {
         server.setExecutor(Executors.newFixedThreadPool(4));
         server.start();
 
-        System.out.println("Exam & Test Score Analyzer running at http://localhost:" + port);
+        System.out.println("Exam & Test Score Analyzer listening on http://0.0.0.0:" + port
+                + " (local: http://localhost:" + port + ")");
         System.out.println("Press Ctrl+C to stop the server.");
     }
 

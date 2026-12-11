@@ -34,6 +34,7 @@ public final class CppRunner {
     private CppRunner() {
     }
 
+    // Detect OS so Windows uses score_analyzer.exe and Linux/Docker uses score_analyzer.
     public static Path resolveExecutablePath() {
         String osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         String binaryName = osName.contains("win") ? "score_analyzer.exe" : "score_analyzer";
@@ -46,7 +47,7 @@ public final class CppRunner {
             throw new IOException("Compiled C++ executable not found at: " + exePath.toAbsolutePath());
         }
 
-        ProcessBuilder builder = new ProcessBuilder(exePath.toAbsolutePath().toString());
+        ProcessBuilder builder = new ProcessBuilder(exePath.toAbsolutePath().normalize().toString());
         Process process = builder.start();
 
         // 1. Write formatted input to C++ stdin, then close the stream so C++ sees EOF.
