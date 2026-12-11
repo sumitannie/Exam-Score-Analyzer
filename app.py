@@ -1,13 +1,14 @@
 """
 Hugging Face Gradio Space launcher for Exam & Test Score Analyzer.
 
-What this file does without modifying any Java or C++ logic:
+What this file does without modifying any Java, C++, or HTML files:
   1. Compiles engine/score_analyzer.cpp -> engine/score_analyzer (or .exe on Windows).
   2. Compiles backend/com/exam/analyzer/*.java -> out/.
-  3. Starts the Java HttpServer on port 8080 (or an open local port if 8080 is busy).
-  4. Launches FastAPI + Gradio on 0.0.0.0 using GRADIO_SERVER_PORT / PORT (default 7860),
-     automatically selecting an open port if 7860 is already in use, and reverse-proxies
-     /, /styles.css, and /analyze directly to http://127.0.0.1:<java_port>.
+  3. Picks an unused local port via socket bind(('127.0.0.1', 0)) and starts
+     java -cp out com.exam.analyzer.Main on that port.
+  4. Picks an unused port via socket bind(('127.0.0.1', 0)) for Gradio's server_port,
+     launches Gradio with server_name="0.0.0.0", and embeds/proxies the Java web app
+     on the same origin at /score-app, /styles.css, and /analyze.
 """
 
 import asyncio
@@ -22,54 +23,15 @@ import time
 from typing import Optional, Tuple
 
 import gradio as gr
-import uvicorn
-from fastapi import FastAPI, Request, Response
+from starlette.requests import Request
+from starlette.responses import Response
+from starlette.routing import Route
 
 
-def is_port_available(host: str, port: int) -> bool:
-    check_host = "127.0.0.1" if host == "0.0.0.0" else host
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.settimeout(0.2)
-        if probe.connect_ex((check_host, port)) == 0:
-            return False
-
+def get_unused_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        try:
-            sock.bind((host, port))
-            return True
-        except OSError:
-            return False
-
-
-def find_available_port(host: str, preferred_port: int, exclude: Optional[int] = None) -> int:
-    if preferred_port > 0 and preferred_port != exclude and is_port_available(host, preferred_port):
-        return preferred_port
-
-    for offset in range(1, 25):
-        candidate = preferred_port + offset
-        if candidate <= 65535 and candidate != exclude and is_port_available(host, candidate):
-            return candidate
-
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind((host, 0))
-        chosen = int(sock.getsockname()[1])
-        if chosen == exclude:
-            return find_available_port(host, chosen + 1, exclude=exclude)
-        return chosen
-
-
-def parse_port_env(var_names: Tuple[str, ...], default_port: int) -> int:
-    for name in var_names:
-        raw = os.environ.get(name, "").strip()
-        if not raw:
-            continue
-        try:
-            parsed = int(raw)
-            if 1 <= parsed <= 65535:
-                return parsed
-        except ValueError:
-            continue
-    return default_port
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
 
 
 def compile_project() -> None:
@@ -137,53 +99,81 @@ def forward_to_java(
         resp = conn.getresponse()
         resp_body = b"" if method == "HEAD" else resp.read()
         resp_content_type = resp.getheader("Content-Type", "text/html; charset=utf-8")
+
+        # Keep Load Sample Data and Reset links inside the /score-app iframe route.
+        if "text/html" in resp_content_type and resp_body:
+            html_text = resp_body.decode("utf-8")
+            html_text = html_text.replace('href="/?sample=1"', 'href="/score-app?sample=1"')
+            html_text = html_text.replace('href="/"', 'href="/score-app"')
+            resp_body = html_text.encode("utf-8")
+
         return resp.status, resp_content_type, resp_body
     finally:
         conn.close()
 
 
-def create_app(java_port: int) -> FastAPI:
-    app = FastAPI(title="Exam & Test Score Analyzer")
-
-    # Mount lightweight Gradio UI at /gradio first so the proxy handles /, /styles.css, and /analyze.
-    with gr.Blocks(title="Exam & Test Score Analyzer") as demo:
-        gr.Markdown(
-            "# Exam & Test Score Analyzer\n\n"
-            "The zero-JavaScript Java + C++ web application is served at [`/`](/)."
-        )
-
-    app = gr.mount_gradio_app(app, demo, path="/gradio")
-
-    @app.api_route("/{full_path:path}", methods=["GET", "HEAD", "POST"])
-    async def proxy_to_java(request: Request, full_path: str) -> Response:
-        target = "/" + full_path if full_path else "/"
+def attach_proxy_routes(demo: gr.Blocks, java_port: int) -> None:
+    async def proxy_score_app(request: Request) -> Response:
+        target = "/"
         if request.url.query:
-            target = f"{target}?{request.url.query}"
-
-        body = await request.body()
-        content_type = request.headers.get("content-type")
+            target = f"/?{request.url.query}"
         status, resp_content_type, resp_body = await asyncio.to_thread(
-            forward_to_java, java_port, request.method, target, body, content_type
+            forward_to_java, java_port, request.method, target, b"", None
         )
         return Response(content=resp_body, status_code=status, media_type=resp_content_type)
 
-    return app
+    async def proxy_styles(request: Request) -> Response:
+        status, resp_content_type, resp_body = await asyncio.to_thread(
+            forward_to_java, java_port, request.method, "/styles.css", b"", None
+        )
+        return Response(content=resp_body, status_code=status, media_type=resp_content_type)
+
+    async def proxy_analyze(request: Request) -> Response:
+        body = await request.body()
+        content_type = request.headers.get("content-type")
+        status, resp_content_type, resp_body = await asyncio.to_thread(
+            forward_to_java, java_port, request.method, "/analyze", body, content_type
+        )
+        return Response(content=resp_body, status_code=status, media_type=resp_content_type)
+
+    proxy_routes = [
+        Route("/score-app", proxy_score_app, methods=["GET", "HEAD"]),
+        Route("/styles.css", proxy_styles, methods=["GET", "HEAD"]),
+        Route("/analyze", proxy_analyze, methods=["POST"]),
+    ]
+    # Prepend so these routes match before Gradio's default handlers.
+    demo.app.router.routes[:0] = proxy_routes
 
 
 def main() -> None:
     compile_project()
 
-    java_port = find_available_port("127.0.0.1", 8080)
-    start_java_server(java_port)
+    java_port = get_unused_port()
+    java_proc = start_java_server(java_port)
 
-    preferred_public_port = parse_port_env(("GRADIO_SERVER_PORT", "PORT"), 7860)
-    public_port = find_available_port("0.0.0.0", preferred_public_port, exclude=java_port)
-    if public_port != preferred_public_port:
-        print(f"Port {preferred_public_port} is already in use; launching on available port {public_port}.")
+    gradio_port = get_unused_port()
+    while gradio_port == java_port:
+        gradio_port = get_unused_port()
 
-    app = create_app(java_port)
-    print(f"Serving Gradio + reverse proxy on http://0.0.0.0:{public_port}")
-    uvicorn.run(app, host="0.0.0.0", port=public_port)
+    with gr.Blocks(title="Exam & Test Score Analyzer") as demo:
+        gr.HTML(
+            '<iframe src="/score-app" title="Exam &amp; Test Score Analyzer" '
+            'style="width: 100%; height: 920px; border: none;"></iframe>'
+        )
+
+    print(f"Launching Gradio on 0.0.0.0:{gradio_port} (proxying Java on 127.0.0.1:{java_port})")
+    demo.launch(
+        server_name="0.0.0.0",
+        server_port=gradio_port,
+        prevent_thread_lock=True,
+    )
+    attach_proxy_routes(demo, java_port)
+
+    try:
+        while java_proc.poll() is None:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":
