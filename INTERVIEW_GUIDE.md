@@ -6,7 +6,6 @@ A short, beginner-friendly guide to explain this project clearly in interviews.
 
 ## 1. What It Does & Project Structure
 
-**In one line:**  
 A user types test scores into a plain web page, a **Java** server checks the input and passes it to a **C++** program to calculate ranks and stats, and Java sends back the finished HTML page.
 
 ### Folders & Files
