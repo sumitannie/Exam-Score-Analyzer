@@ -47,7 +47,7 @@ A user types test scores into a web page, a **Java** server checks the input and
 ## 3. Why It's Built This Way
 
 - **Three simple layers:** HTML/CSS handles display, Java handles web requests and validation, and C++ handles fast sorting and math.
-- **No heavy frameworks & no JavaScript:** Using Java's built-in `HttpServer` and plain HTML forms makes every step easy to trace without hidden framework magic.
+- **No heavy frameworks & no JavaScript:** Using Java's built-in `HttpServer` and plain HTML forms makes every step easy to trace without any complex frameworks.
 - **Subprocess instead of JNI:** Calling C++ via `ProcessBuilder` (`stdin`/`stdout`) avoids complex native library wiring and keeps Java safe even if C++ crashes.
 - **Percentage normalization:** Dividing `obtained / maxMarks * 100` lets a `45/50` test (`90%`) fairly beat an `80/100` test (`80%`).
 - **Works anywhere:**
